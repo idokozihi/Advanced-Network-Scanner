@@ -1,19 +1,34 @@
+import ipaddress
 from scapy.all import ARP, Ether, srp
 
 
 def scan_network(network):
-    arp_request = ARP(pdst=network)
-    broadcast = Ether(dst="ff:ff:ff:ff:ff:ff")
+    # Validate network and normalize its address
+    network = ipaddress.ip_network(network, strict=False)
 
+    # Limit scan size
+    if network.num_addresses > 256:
+        raise ValueError("Network range is too large (max 256 addresses)")
+
+    # Build ARP broadcast requests
+    arp_request = ARP(pdst=str(network))
+    broadcast = Ether(dst="ff:ff:ff:ff:ff:ff")
     packet = broadcast / arp_request
+
+    # Send requests and collect replies
     answered, _ = srp(packet, timeout=3, verbose=False)
 
-    devices = []
+    # Store devices by IP to avoid duplicates
+    devices = {}
 
     for _, response in answered:
-        devices.append({
+        devices[response.psrc] = {
             "ip": response.psrc,
             "mac": response.hwsrc
-        })
+        }
 
-    return devices
+    # Sort devices by numeric IP address
+    return sorted(
+        devices.values(),
+        key=lambda device: ipaddress.ip_address(device["ip"])
+    )
