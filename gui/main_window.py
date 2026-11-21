@@ -1,5 +1,5 @@
-
 import ipaddress
+
 
 from PySide6.QtCore import Qt, QObject, QThread, Signal, Slot
 from PySide6.QtWidgets import (
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
+    QGridLayout,
 )
 
 from scanner.network_scanner import discover_devices
@@ -104,9 +105,7 @@ class MainWindow(QMainWindow):
         self.results_table.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.Stretch
         )
-        self.results_table.setEditTriggers(
-            QAbstractItemView.EditTrigger.NoEditTriggers
-        )
+        self.results_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.results_table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
         )
@@ -115,6 +114,53 @@ class MainWindow(QMainWindow):
         self.results_table.hide()
 
         results_layout.addWidget(self.results_table)
+
+        self.devices = []
+
+        self.details_panel = QFrame()
+        self.details_panel.setObjectName("detailsPanel")
+        self.details_panel.setMinimumHeight(165)
+
+        details_layout = QVBoxLayout(self.details_panel)
+        details_layout.setSpacing(12)
+
+        details_title = QLabel("Device Details")
+        details_title.setObjectName("detailsTitle")
+        details_layout.addWidget(details_title)
+
+        details_grid = QGridLayout()
+        details_grid.setSpacing(12)
+
+        self.ip_detail = QLabel()
+        self.mac_detail = QLabel()
+        self.methods_detail = QLabel()
+        self.ports_detail = QLabel()
+
+        fields = [
+            ("IP Address", self.ip_detail),
+            ("MAC Address", self.mac_detail),
+            ("Detected By", self.methods_detail),
+            ("Open TCP Ports", self.ports_detail),
+        ]
+
+        for row, (name, value_label) in enumerate(fields):
+            name_label = QLabel(name)
+            name_label.setObjectName("detailName")
+
+            value_label.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse
+            )
+
+            details_grid.addWidget(name_label, row, 0)
+            details_grid.addWidget(value_label, row, 1)
+
+        details_layout.addLayout(details_grid)
+
+        self.details_panel.hide()
+        results_layout.addWidget(self.details_panel)
+
+        self.results_table.itemSelectionChanged.connect(self.show_device_details)
+
         main_layout.addWidget(self.results_panel, stretch=1)
 
         self.apply_styles()
@@ -133,16 +179,14 @@ class MainWindow(QMainWindow):
 
         except ValueError as error:
             self.status_label.setText(f"Invalid network: {error}")
+            self.clear_results("Enter a valid IPv4 network to start scanning.")
             return
 
         self.scan_button.setEnabled(False)
         self.network_input.setEnabled(False)
         self.status_label.setText(f"Scanning {network}...")
 
-        self.results_table.hide()
-        self.results_table.setRowCount(0)
-        self.empty_label.setText("Scanning network...")
-        self.empty_label.show()
+        self.clear_results("Scanning network...")
 
         self.thread = QThread()
         self.worker = ScanWorker(network)
@@ -165,6 +209,8 @@ class MainWindow(QMainWindow):
         self.thread.start()
 
     def show_results(self, devices):
+        self.results_table.clearSelection()
+        self.devices = devices
         self.results_table.setRowCount(len(devices))
 
         for row, device in enumerate(devices):
@@ -195,21 +241,17 @@ class MainWindow(QMainWindow):
                 item = QTableWidgetItem(value)
                 self.results_table.setItem(row, column, item)
 
-        self.status_label.setText(
-            f"Scan completed — {len(devices)} devices found"
-        )
+        self.status_label.setText(f"Scan completed — {len(devices)} devices found")
 
         if devices:
             self.empty_label.hide()
             self.results_table.show()
         else:
-            self.empty_label.setText("No devices found")
-            self.empty_label.show()
+            self.clear_results("No devices found in this network.")
 
     def show_error(self, message):
         self.status_label.setText(f"Scan failed: {message}")
-        self.empty_label.setText("Scan failed")
-        self.empty_label.show()
+        self.clear_results("Scan failed. Check the network and try again.")
 
     def on_thread_finished(self):
         self.scan_button.setEnabled(True)
@@ -305,7 +347,64 @@ class MainWindow(QMainWindow):
             QTableWidget::item {
                 padding: 8px;
             }
+            QFrame#detailsPanel {
+                background-color: #0f172a;
+                border: 1px solid #475569;
+                border-radius: 8px;
+                padding: 8px;
+            }
+
+QLabel#detailsTitle {
+    font-size: 17px;
+    font-weight: bold;
+    color: #38bdf8;
+}
+QLabel#detailName {
+    color: #94a3b8;
+    font-weight: bold;
+}            
         """)
+
+    def show_device_details(self):
+        row = self.results_table.currentRow()
+
+        if row < 0 or row >= len(self.devices):
+            self.details_panel.hide()
+            return
+
+        device = self.devices[row]
+
+        methods = []
+
+        if device["arp"]:
+            methods.append("ARP")
+
+        if device["ping"]:
+            methods.append("Ping")
+
+        ports = device["open_ports"]
+
+        if ports:
+            ports_text = ", ".join(str(port) for port in ports)
+        else:
+            ports_text = "None"
+
+        self.ip_detail.setText(device["ip"])
+        self.mac_detail.setText(device["mac"] or "Unknown")
+        self.methods_detail.setText(", ".join(methods))
+        self.ports_detail.setText(ports_text)
+
+        self.details_panel.show()
+
+    def clear_results(self, message):
+        self.results_table.hide()
+        self.results_table.clearSelection()
+        self.results_table.setRowCount(0)
+        self.devices = []
+        self.details_panel.hide()
+
+        self.empty_label.setText(message)
+        self.empty_label.show()
 
 
 def run_gui():
