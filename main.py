@@ -19,10 +19,14 @@ def main():
             if device["ping"]:
                 methods.append("Ping")
 
+            open_ports = device["open_ports"]
+            ports_text = ", ".join(map(str, open_ports)) if open_ports else "None"
+
             print(
                 f"IP: {device['ip']:<16} "
                 f"MAC: {mac:<18} "
-                f"Detected by: {', '.join(methods)}"
+                f"Detected by: {', '.join(methods)} "
+                f"Open TCP ports: {ports_text}"
             )
 
     except ValueError as error:

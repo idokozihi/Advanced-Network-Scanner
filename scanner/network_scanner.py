@@ -1,8 +1,10 @@
-
 import ipaddress
 
 from scanner.arp_scanner import scan_network
 from scanner.ping_scanner import scan_ping
+from scanner.port_scanner import scan_ports
+
+COMMON_PORTS = [21, 22, 80, 443, 445, 3389, 8080]
 
 
 def discover_devices(network):
@@ -15,26 +17,18 @@ def discover_devices(network):
     for device in arp_devices:
         ip = device["ip"]
 
-        devices[ip] = {
-            "ip": ip,
-            "mac": device["mac"],
-            "arp": True,
-            "ping": False
-        }
+        devices[ip] = {"ip": ip, "mac": device["mac"], "arp": True, "ping": False}
 
     # Merge devices discovered by Ping
     for ip in ping_ips:
         if ip in devices:
             devices[ip]["ping"] = True
         else:
-            devices[ip] = {
-                "ip": ip,
-                "mac": None,
-                "arp": False,
-                "ping": True
-            }
+            devices[ip] = {"ip": ip, "mac": None, "arp": False, "ping": True}
+            # Scan common TCP ports for each discovered device
+    for device in devices.values():
+        device["open_ports"] = scan_ports(device["ip"], COMMON_PORTS)
 
     return sorted(
-        devices.values(),
-        key=lambda device: ipaddress.ip_address(device["ip"])
+        devices.values(), key=lambda device: ipaddress.ip_address(device["ip"])
     )
