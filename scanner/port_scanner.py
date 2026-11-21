@@ -17,16 +17,19 @@ def is_port_open(ip, port, timeout=1):
 
 
 def scan_ports(ip, ports):
-    """Return the TCP ports that accept connections."""
+    open_ports = []
+    futures = []
 
     with ThreadPoolExecutor(max_workers=20) as executor:
-        results = executor.map(
-            lambda port: is_port_open(ip, port),
-            ports
-        )
 
-        return [
-            port
-            for port, is_open in zip(ports, results)
-            if is_open
-        ]
+        # Start checking all ports
+        for port in ports:
+            future = executor.submit(is_port_open, ip, port)
+            futures.append((port, future))
+
+        # Collect the results
+        for port, future in futures:
+            if future.result():
+                open_ports.append(port)
+
+    return open_ports
