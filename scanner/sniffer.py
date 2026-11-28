@@ -49,6 +49,9 @@ def classify_ips(ips, network):
         if ip == "255.255.255.255":
             continue
 
+        if address.is_multicast:
+            continue
+
         if address in local_network:
             local_ips.append(ip)
         else:

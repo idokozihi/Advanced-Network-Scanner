@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QTabWidget,
     QMainWindow,
     QPushButton,
     QTableWidget,
@@ -20,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from scanner.network_scanner import discover_devices
+from scanner.sniffer import scan_traffic, classify_ips
 
 
 class ScanWorker(QObject):
@@ -39,7 +41,116 @@ class ScanWorker(QObject):
             self.error.emit(str(error))
 
 
+class SniffWorker(QObject):
+    finished = Signal(object)
+    error = Signal(str)
+
+    def __init__(self, network):
+        super().__init__()
+        self.network = network
+
+    @Slot()
+    def run(self):
+        print("SNIFF WORKER STARTED", flush=True)
+
+        try:
+            ips = scan_traffic(timeout=15, count=100)
+            results = classify_ips(ips, self.network)
+
+            print("SNIFF WORKER FINISHED", results, flush=True)
+            self.finished.emit(results)
+
+        except Exception as error:
+            print("SNIFF WORKER ERROR:", error, flush=True)
+            self.error.emit(str(error))
+
+
 class MainWindow(QMainWindow):
+
+    def show_sniff_results(self, results):
+        self.sniff_results = results
+
+        local_ips = results["local"]
+        outside_ips = results["outside_network"]
+
+        total = len(local_ips) + len(outside_ips)
+        self.sniff_table.setRowCount(total)
+
+        row = 0
+
+        for ip in local_ips:
+            self.sniff_table.setItem(
+                row, 0, QTableWidgetItem(ip)
+            )
+            self.sniff_table.setItem(
+                row, 1, QTableWidgetItem("Local")
+            )
+            row += 1
+
+        for ip in outside_ips:
+            self.sniff_table.setItem(
+                row, 0, QTableWidgetItem(ip)
+            )
+            self.sniff_table.setItem(
+                row, 1, QTableWidgetItem("Outside Network")
+            )
+            row += 1
+
+        self.status_label.setText(
+            f"Sniffing completed — "
+            f"{len(local_ips)} local IPs, "
+            f"{len(outside_ips)} outside IPs"
+        )
+
+        self.tabs.setCurrentIndex(1)
+
+    def show_sniff_error(self, message):
+        self.status_label.setText(f"Sniffing failed: {message}")
+
+    def start_sniffing(self):
+        network = self.network_input.text().strip()
+
+        try:
+            parsed_network = ipaddress.ip_network(network, strict=False)
+
+            if parsed_network.version != 4:
+                raise ValueError("Only IPv4 networks are supported.")
+
+            if parsed_network.num_addresses > 256:
+                raise ValueError("Maximum network size is 256 addresses.")
+
+        except ValueError as error:
+            self.status_label.setText(f"Invalid network: {error}")
+            return
+
+        self.scan_button.setEnabled(False)
+        self.sniff_button.setEnabled(False)
+        self.network_input.setEnabled(False)
+
+        self.status_label.setText("Sniffing network traffic...")
+
+        self.thread = QThread()
+        self.worker = SniffWorker(network)
+        self.worker.moveToThread(self.thread)
+
+        self.thread.started.connect(self.worker.run)
+
+        self.worker.finished.connect(self.show_sniff_results)
+        self.worker.error.connect(self.show_sniff_error)
+
+        self.worker.finished.connect(self.thread.quit)
+        self.worker.error.connect(self.thread.quit)
+
+        self.worker.finished.connect(self.worker.deleteLater)
+        self.worker.error.connect(self.worker.deleteLater)
+
+        self.thread.finished.connect(self.on_thread_finished)
+        self.thread.finished.connect(self.thread.deleteLater)
+
+        self.thread.start()
+
+
+
     def __init__(self):
         super().__init__()
 
@@ -79,6 +190,12 @@ class MainWindow(QMainWindow):
         self.scan_button = QPushButton("Scan Network")
         self.scan_button.clicked.connect(self.start_scan)
         scan_layout.addWidget(self.scan_button)
+
+        self.sniff_button = QPushButton("Start Sniffing")
+        self.sniff_button.clicked.connect(self.start_sniffing)
+        scan_layout.addWidget(self.sniff_button)
+
+        self.sniff_results = None
 
         main_layout.addWidget(scan_panel)
 
@@ -161,7 +278,42 @@ class MainWindow(QMainWindow):
 
         self.results_table.itemSelectionChanged.connect(self.show_device_details)
 
-        main_layout.addWidget(self.results_panel, stretch=1)
+                # Create tabs for active and passive scanning
+        self.tabs = QTabWidget()
+
+        # Existing active scan panel
+        self.tabs.addTab(self.results_panel, "Active Scan")
+
+        # Passive sniffing results
+        self.sniff_panel = QWidget()
+        sniff_layout = QVBoxLayout(self.sniff_panel)
+
+        self.sniff_table = QTableWidget()
+        self.sniff_table.setColumnCount(2)
+        self.sniff_table.setHorizontalHeaderLabels(
+            ["IP Address", "Classification"]
+        )
+
+        self.sniff_table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Stretch
+        )
+
+        self.sniff_table.setEditTriggers(
+            QAbstractItemView.EditTrigger.NoEditTriggers
+        )
+
+        self.sniff_table.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows
+        )
+
+        self.sniff_table.setAlternatingRowColors(True)
+        self.sniff_table.verticalHeader().setVisible(False)
+
+        sniff_layout.addWidget(self.sniff_table)
+
+        self.tabs.addTab(self.sniff_panel, "Passive Sniffing")
+
+        main_layout.addWidget(self.tabs, stretch=1)
 
         self.apply_styles()
 
@@ -183,7 +335,9 @@ class MainWindow(QMainWindow):
             return
 
         self.scan_button.setEnabled(False)
+        self.sniff_button.setEnabled(False)
         self.network_input.setEnabled(False)
+
         self.status_label.setText(f"Scanning {network}...")
 
         self.clear_results("Scanning network...")
@@ -209,6 +363,7 @@ class MainWindow(QMainWindow):
         self.thread.start()
 
     def show_results(self, devices):
+        self.tabs.setCurrentIndex(0)
         self.results_table.clearSelection()
         self.devices = devices
         self.results_table.setRowCount(len(devices))
@@ -255,6 +410,7 @@ class MainWindow(QMainWindow):
 
     def on_thread_finished(self):
         self.scan_button.setEnabled(True)
+        self.sniff_button.setEnabled(True)
         self.network_input.setEnabled(True)
         self.thread = None
         self.worker = None
