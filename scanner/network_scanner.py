@@ -3,6 +3,7 @@ import ipaddress
 from scanner.arp_scanner import scan_network
 from scanner.ping_scanner import scan_ping
 from scanner.port_scanner import scan_ports
+from scanner.os_detector import detect_os
 
 COMMON_PORTS = [21, 22, 80, 443, 445, 3389, 8080]
 
@@ -32,3 +33,14 @@ def discover_devices(network):
     return sorted(
         devices.values(), key=lambda device: ipaddress.ip_address(device["ip"])
     )
+
+def enrich_device_with_os(device, timeout=30):
+    """Add OS detection information to a discovered device."""
+
+    updated_device = device.copy()
+
+    os_result = detect_os(device["ip"], timeout=timeout)
+
+    updated_device["os_detection"] = os_result
+
+    return updated_device
