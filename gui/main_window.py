@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
 )
 
-from scanner.network_scanner import discover_devices
+from scanner.network_scanner import discover_devices, analyze_device
 from scanner.sniffer import scan_traffic, classify_ips
 
 
@@ -37,6 +37,23 @@ class ScanWorker(QObject):
         try:
             devices = discover_devices(self.network)
             self.finished.emit(devices)
+        except Exception as error:
+            self.error.emit(str(error))
+
+
+class AnalysisWorker(QObject):
+    finished = Signal(object)
+    error = Signal(str)
+
+    def __init__(self, device):
+        super().__init__()
+        self.device = device
+
+    @Slot()
+    def run(self):
+        try:
+            result = analyze_device(self.device)
+            self.finished.emit(result)
         except Exception as error:
             self.error.emit(str(error))
 
@@ -67,6 +84,61 @@ class SniffWorker(QObject):
 
 class MainWindow(QMainWindow):
 
+    def show_analysis_results(self, result):
+        for index, device in enumerate(self.devices):
+            if device["ip"] == result["ip"]:
+                self.devices[index] = result
+                break
+
+        self.status_label.setText(
+            f"Advanced detection completed for {result['ip']}"
+        )
+        self.show_device_details()
+
+
+    def show_analysis_error(self, message):
+        self.status_label.setText(
+            f"Advanced detection failed: {message}"
+        )
+
+    def start_analysis(self):
+        row = self.results_table.currentRow()
+
+        if row < 0 or row >= len(self.devices):
+            return
+
+        device = self.devices[row]
+
+        self.scan_button.setEnabled(False)
+        self.sniff_button.setEnabled(False)
+        self.analyze_button.setEnabled(False)
+        self.network_input.setEnabled(False)
+        self.results_table.setEnabled(False)  
+
+        self.status_label.setText(
+            f"Analyzing {device['ip']}..."
+        )
+
+        self.thread = QThread()
+        self.worker = AnalysisWorker(device.copy())
+        self.worker.moveToThread(self.thread)
+
+        self.thread.started.connect(self.worker.run)
+
+        self.worker.finished.connect(self.show_analysis_results)
+        self.worker.error.connect(self.show_analysis_error)
+
+        self.worker.finished.connect(self.thread.quit)
+        self.worker.error.connect(self.thread.quit)
+
+        self.worker.finished.connect(self.worker.deleteLater)
+        self.worker.error.connect(self.worker.deleteLater)
+
+        self.thread.finished.connect(self.on_thread_finished)
+        self.thread.finished.connect(self.thread.deleteLater)
+
+        self.thread.start()
+
     def show_sniff_results(self, results):
         self.sniff_results = results
 
@@ -79,21 +151,13 @@ class MainWindow(QMainWindow):
         row = 0
 
         for ip in local_ips:
-            self.sniff_table.setItem(
-                row, 0, QTableWidgetItem(ip)
-            )
-            self.sniff_table.setItem(
-                row, 1, QTableWidgetItem("Local")
-            )
+            self.sniff_table.setItem(row, 0, QTableWidgetItem(ip))
+            self.sniff_table.setItem(row, 1, QTableWidgetItem("Local"))
             row += 1
 
         for ip in outside_ips:
-            self.sniff_table.setItem(
-                row, 0, QTableWidgetItem(ip)
-            )
-            self.sniff_table.setItem(
-                row, 1, QTableWidgetItem("Outside Network")
-            )
+            self.sniff_table.setItem(row, 0, QTableWidgetItem(ip))
+            self.sniff_table.setItem(row, 1, QTableWidgetItem("Outside Network"))
             row += 1
 
         self.status_label.setText(
@@ -148,8 +212,6 @@ class MainWindow(QMainWindow):
         self.thread.finished.connect(self.thread.deleteLater)
 
         self.thread.start()
-
-
 
     def __init__(self):
         super().__init__()
@@ -253,12 +315,27 @@ class MainWindow(QMainWindow):
         self.methods_detail = QLabel()
         self.ports_detail = QLabel()
 
+        self.os_detail = QLabel()
+        self.services_detail = QLabel()
+
+        self.os_detail.setWordWrap(True)
+        self.services_detail.setWordWrap(True)
+
+        self.os_detail.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        self.services_detail.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+
         fields = [
-            ("IP Address", self.ip_detail),
-            ("MAC Address", self.mac_detail),
-            ("Detected By", self.methods_detail),
-            ("Open TCP Ports", self.ports_detail),
-        ]
+        ("IP Address", self.ip_detail),
+        ("MAC Address", self.mac_detail),
+        ("Detected By", self.methods_detail),
+        ("Open TCP Ports", self.ports_detail),
+        ("Operating System", self.os_detail),
+        ("Detected Services", self.services_detail),
+    ]
 
         for row, (name, value_label) in enumerate(fields):
             name_label = QLabel(name)
@@ -272,13 +349,18 @@ class MainWindow(QMainWindow):
             details_grid.addWidget(value_label, row, 1)
 
         details_layout.addLayout(details_grid)
+        self.analyze_button = QPushButton("Advanced Detection")
+        self.analyze_button.setEnabled(False)
+        details_layout.addWidget(self.analyze_button)
+
+        self.analyze_button.clicked.connect(self.start_analysis)
 
         self.details_panel.hide()
         results_layout.addWidget(self.details_panel)
 
         self.results_table.itemSelectionChanged.connect(self.show_device_details)
 
-                # Create tabs for active and passive scanning
+        # Create tabs for active and passive scanning
         self.tabs = QTabWidget()
 
         # Existing active scan panel
@@ -290,17 +372,13 @@ class MainWindow(QMainWindow):
 
         self.sniff_table = QTableWidget()
         self.sniff_table.setColumnCount(2)
-        self.sniff_table.setHorizontalHeaderLabels(
-            ["IP Address", "Classification"]
-        )
+        self.sniff_table.setHorizontalHeaderLabels(["IP Address", "Classification"])
 
         self.sniff_table.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.Stretch
         )
 
-        self.sniff_table.setEditTriggers(
-            QAbstractItemView.EditTrigger.NoEditTriggers
-        )
+        self.sniff_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
 
         self.sniff_table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
@@ -412,8 +490,13 @@ class MainWindow(QMainWindow):
         self.scan_button.setEnabled(True)
         self.sniff_button.setEnabled(True)
         self.network_input.setEnabled(True)
+        self.results_table.setEnabled(True)
         self.thread = None
         self.worker = None
+        self.analyze_button.setEnabled(
+        self.results_table.currentRow() >= 0
+        and self.results_table.currentRow() < len(self.devices)
+    )
 
     def closeEvent(self, event):
         if self.thread is not None and self.thread.isRunning():
@@ -530,6 +613,8 @@ QLabel#detailName {
 
         device = self.devices[row]
 
+        self.analyze_button.setEnabled(True)
+
         methods = []
 
         if device["arp"]:
@@ -550,6 +635,54 @@ QLabel#detailName {
         self.methods_detail.setText(", ".join(methods))
         self.ports_detail.setText(ports_text)
 
+        os_result = device.get("os_detection")
+
+        if os_result is None:
+            os_text = "Not analyzed"
+        elif os_result["status"] == "detected":
+            os_text = (
+                f"{os_result['os']} "
+                f"({os_result['accuracy']}% match)"
+            )
+        elif os_result["status"] == "unreliable":
+            os_text = (
+                f"{os_result['os']} "
+                f"({os_result['accuracy']}% match, unreliable)"
+            )
+        else:
+            os_text = f"Unknown ({os_result['status']})"
+
+        self.os_detail.setText(os_text)
+
+
+        service_result = device.get("service_detection")
+
+        if service_result is None:
+            services_text = "Not analyzed"
+        elif service_result["status"] == "detected":
+            lines = []
+
+            for service in service_result["services"]:
+                product = " ".join(
+                    part for part in [
+                        service["product"],
+                        service["version"]
+                    ] if part
+                )
+
+                description = f"{service['port']}: {service['name']}"
+
+                if product:
+                    description += f" — {product}"
+
+                lines.append(description)
+
+            services_text = "\n".join(lines)
+        else:
+            services_text = service_result["status"]
+
+        self.services_detail.setText(services_text)
+
         self.details_panel.show()
 
     def clear_results(self, message):
@@ -558,6 +691,8 @@ QLabel#detailName {
         self.results_table.setRowCount(0)
         self.devices = []
         self.details_panel.hide()
+
+        self.analyze_button.setEnabled(False)
 
         self.empty_label.setText(message)
         self.empty_label.show()
