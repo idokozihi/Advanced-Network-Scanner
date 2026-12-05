@@ -15,13 +15,10 @@ def ping_host(ip):
             timeout=4,
         )
 
-        expected_reply = f"Reply from {ip}: bytes="
-        ping_output = result.stdout
-
-        if result.returncode == 0 and expected_reply in ping_output:
-            return True
-
-        return False
+        return (
+            result.returncode == 0
+            and re.search(r"\bTTL\s*=\s*\d+\b", result.stdout, re.IGNORECASE) is not None
+        )
 
     except (subprocess.TimeoutExpired, OSError):
         return False

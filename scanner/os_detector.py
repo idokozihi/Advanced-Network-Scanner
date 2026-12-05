@@ -27,6 +27,11 @@ def run_os_scan(ip, timeout=60):
         timeout=timeout + 15,
     )
 
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"Nmap OS scan failed: {result.stderr.strip()}"
+        )
+
     return result.stdout
 
 def parse_os_result(xml_output):
@@ -104,7 +109,13 @@ def detect_os(ip, timeout=60):
                 "status": "no_result"
             }
 
-        return parse_os_result(xml_output)
+        try:
+            return parse_os_result(xml_output)
+        except (ValueError, TypeError):
+            return {
+                "os": "Unknown",
+                "status": "parse_error"
+            }      
 
     except ValueError:
         raise
@@ -125,4 +136,10 @@ def detect_os(ip, timeout=60):
         return {
             "os": "Unknown",
             "status": "parse_error"
+        }
+    
+    except RuntimeError:
+        return {
+            "os": "Unknown",
+            "status": "scan_error"
         }

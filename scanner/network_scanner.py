@@ -1,4 +1,5 @@
 import ipaddress
+import warnings
 
 from scanner.arp_scanner import scan_network
 from scanner.ping_scanner import scan_ping
@@ -10,7 +11,25 @@ COMMON_PORTS = [21, 22, 80, 443, 445, 3389, 8080]
 
 
 def discover_devices(network):
-    arp_devices = scan_network(network)
+    parsed_network = ipaddress.ip_network(network, strict=False)
+
+    if parsed_network.version != 4:
+        raise ValueError("Only IPv4 networks are supported.")
+
+    if parsed_network.num_addresses > 256:
+        raise ValueError("Maximum network size is 256 addresses.")
+
+    network = str(parsed_network)
+
+    try:
+        arp_devices = scan_network(network)
+    except Exception as error:
+        warnings.warn(
+            f"ARP scanning failed, continuing with Ping: {error}",
+            RuntimeWarning
+        )
+        arp_devices = []
+
     ping_ips = scan_ping(network)
 
     devices = {}
@@ -57,12 +76,12 @@ def analyze_device(device, os_timeout=30, service_timeout=30):
     updated_device["os_detection"] = detect_os(device["ip"], timeout=os_timeout)
 
     # Detect services on previously discovered open ports
-    open_ports = device["open_ports"]
+    open_ports = device.get("open_ports", [])
 
     if open_ports:
         updated_device["service_detection"] = detect_services(
             device["ip"], open_ports, timeout=service_timeout
-            
+
         )
     else:
         updated_device["service_detection"] = {

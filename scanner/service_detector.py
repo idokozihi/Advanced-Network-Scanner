@@ -39,6 +39,10 @@ def run_service_scan(ip, ports, timeout=30):
         timeout=timeout + 15,
     )
 
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"Nmap service scan failed: {result.stderr.strip()}"
+        )
     return result.stdout
 
 
@@ -95,8 +99,14 @@ def detect_services(ip, ports, timeout=30):
         if host is None:
             return {"status": "no_result", "services": []}
 
-        services = parse_service_result(xml_output)
-
+        try:
+            services = parse_service_result(xml_output)
+        except (ValueError, TypeError):
+            return {
+                "status": "parse_error",
+                "services": []
+            }
+        
         return {
             "status": "detected" if services else "no_services",
             "services": services,
@@ -113,3 +123,9 @@ def detect_services(ip, ports, timeout=30):
 
     except ET.ParseError:
         return {"status": "parse_error", "services": []}
+
+    except RuntimeError:
+        return {
+            "status": "scan_error",
+            "services": []
+        }
