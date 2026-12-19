@@ -11,13 +11,11 @@ A Windows desktop application built in Python for a Network Security mini-projec
 [![Windows](https://img.shields.io/badge/Platform-Windows-0078D4)](https://www.microsoft.com/windows)
 [![Nmap](https://img.shields.io/badge/Analysis-Nmap-475569)](https://nmap.org/)
 
-[Features](#features) · [Architecture](#architecture) · [Quick start](#quick-start) · [Validation](#validation) · [Documentation](#documentation)
+[Features](#features) · [Demo](#demo) · [Architecture](#architecture) · [Quick start](#quick-start) · [Validation](#validation) · [Documentation](#documentation)
 
 </div>
 
-![Advanced Network Scanner — active discovery and device inspector](assets/screenshots/active-discovery.png)
-
-*Application interface with illustrative device data. No real network identifiers are displayed in these screenshots.*
+![Abstract network connections](assets/banner.png)
 
 ---
 
@@ -32,6 +30,14 @@ The application combines three complementary ways of understanding an authorized
 | **Passive Monitor** | Unique IPv4 endpoints visible to the capture interface, classified as local or outside the selected subnet |
 
 Active discovery merges ARP and Ping results without duplicates, falls back to Ping if ARP fails, and checks seven common TCP ports. The desktop interface offers search, numeric IP sorting, filtering, device-level details, and responsive background operations.
+
+## Demo
+
+### Active Discovery & Advanced Detection
+
+![Advanced Network Scanner — active discovery and device inspector](assets/screenshots/active-discovery.png)
+
+*Application interface with illustrative device data. No real network identifiers are displayed in these screenshots.*
 
 <details>
 <summary><strong>View passive monitoring interface</strong></summary>
