@@ -1,203 +1,173 @@
+<div align="center">
+
 # Advanced Network Scanner
 
-A Python desktop application for local-network discovery and network security analysis, developed as a Network Security mini-project at Ben-Gurion University.
+**Discover devices. Inspect services. Understand local network activity.**
 
-The application combines active host discovery, targeted TCP port scanning, passive IPv4 traffic observation, and on-demand Nmap-based operating-system and service detection. A PySide6 interface brings the results together in a searchable device inventory and a detailed device inspector.
+A Windows desktop application built in Python for a Network Security mini-project at Ben-Gurion University.
 
-> **Responsible use:** Scan or monitor only networks and devices that you own or have explicit permission to assess.
+[![Python 3.14](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![PySide6](https://img.shields.io/badge/GUI-PySide6-41CD52?logo=qt&logoColor=white)](https://doc.qt.io/qtforpython-6/)
+[![Windows](https://img.shields.io/badge/Platform-Windows-0078D4)](https://www.microsoft.com/windows)
+[![Nmap](https://img.shields.io/badge/Analysis-Nmap-475569)](https://nmap.org/)
+
+[Features](#features) · [Architecture](#architecture) · [Quick start](#quick-start) · [Validation](#validation) · [Documentation](#documentation)
+
+</div>
+
+![Advanced Network Scanner — active discovery and device inspector](assets/screenshots/active-discovery.png)
+
+*Application interface with illustrative device data. No real network identifiers are displayed in these screenshots.*
+
+---
 
 ## Features
 
-### Active discovery
+The application combines three complementary ways of understanding an authorized local network.
 
-- **ARP discovery:** Find devices on the local broadcast network and retrieve their IP and MAC addresses.
-- **ICMP Ping discovery:** Probe hosts in parallel and identify responsive addresses.
-- **TCP port scanning:** Check seven common TCP ports using socket connection attempts.
-- **Unified inventory:** Merge ARP and Ping results by IP address, record the discovery methods, and avoid duplicate devices.
-- **Graceful ARP fallback:** Continue with Ping discovery when ARP scanning fails; a warning indicates the partial failure.
+| Capability | What it reveals |
+| --- | --- |
+| **Active Discovery** | IP addresses, MAC addresses, ARP/ICMP discovery evidence, and open TCP ports |
+| **Advanced Detection** | On-demand operating-system estimates, service names, products, and versions using Nmap |
+| **Passive Monitor** | Unique IPv4 endpoints visible to the capture interface, classified as local or outside the selected subnet |
 
-### Advanced device analysis
+Active discovery merges ARP and Ping results without duplicates, falls back to Ping if ARP fails, and checks seven common TCP ports. The desktop interface offers search, numeric IP sorting, filtering, device-level details, and responsive background operations.
 
-Select a discovered device and run **Advanced Detection** to request:
+<details>
+<summary><strong>View passive monitoring interface</strong></summary>
 
-- **OS detection:** Nmap `-O` provides an operating-system guess and a match score.
-- **Service and version detection:** Nmap `-sV` examines the TCP ports found open by the initial scan and may identify service names, software products, and versions.
-- **Failure and uncertainty reporting:** Results distinguish estimates from unsuccessful scans, timeouts, missing Nmap installations, and parsing failures.
+![Passive Monitor — observed IPv4 addresses and network classification](assets/screenshots/passive-monitor.png)
 
-Advanced Detection is **on demand**, not run automatically against every discovered host. Its results are stored separately for each analyzed device during the current scan session.
+*Illustrative traffic results, captured from the actual application interface using sample data.*
 
-### Passive monitoring
+</details>
 
-- Capture IPv4 packets visible to the selected capture interface using Scapy.
-- Collect unique source and destination IP addresses, without storing packet payloads.
-- Classify observed addresses as **Local** or **Outside subnet** relative to the user-selected IPv4 network.
-- Exclude broadcast and multicast addresses from classification results.
-- Capture for up to **15 seconds or 100 packets**, whichever limit is reached first.
+## Architecture
 
-### Desktop interface
+![File architecture — GUI, CLI, scanner modules and their connections](docs/Architecture.svg)
 
-- Modern **Active Discovery** and **Passive Monitor** workspaces.
-- Summary metrics derived from actual scan results.
-- Searchable and sortable device tables, plus a device inspector for identification, ports, OS guesses, and detected services.
-- Clear empty, busy, success, and error states; input validation; accessible labels and tooltips.
-- Background Qt workers to keep the interface responsive while operations run.
-- Protection against concurrent operations, and cooperative shutdown while a worker is active.
+The network logic lives in `scanner/`. The graphical interface in `gui/` coordinates the background workers and displays their results without freezing the application. Nmap is called only when the user requests advanced analysis of a selected device.
 
-## Technologies
+| Component | Implementation |
+| --- | --- |
+| **Discovery** | Scapy ARP, Windows ICMP Ping, Python TCP sockets |
+| **Passive capture** | Scapy with Npcap |
+| **Advanced detection** | Nmap OS fingerprinting and service/version probes; XML parsing |
+| **Concurrency** | `ThreadPoolExecutor`, Qt `QThread` and signals |
+| **Interface** | PySide6 |
 
-- **Python** — core application and network scanning logic
-- **Scapy 2.8.0** — ARP requests and packet capture
-- **PySide6 6.12.0** — desktop GUI and Qt workers
-- **Python sockets / `subprocess` / `ThreadPoolExecutor`** — TCP checks, system Ping, Nmap execution, and concurrency
-- **Nmap** — external tool for OS fingerprinting and service/version identification
-- **Npcap** — Windows packet capture and injection support
+<details>
+<summary><strong>Repository structure</strong></summary>
 
-## Requirements
+```text
+Advanced-Network-Scanner/
+├── scanner/
+│   ├── arp_scanner.py
+│   ├── ping_scanner.py
+│   ├── port_scanner.py
+│   ├── network_scanner.py
+│   ├── sniffer.py
+│   ├── os_detector.py
+│   └── service_detector.py
+├── gui/
+│   ├── main_window.py
+│   └── theme.py
+├── tests/
+│   └── test_backend.py
+├── docs/
+├── assets/screenshots/
+├── main.py
+├── requirements.txt
+└── README.md
+```
 
-- **Windows** (the Ping implementation invokes the Windows `ping` command)
-- **Python 3.14** (used in the development environment)
-- **Npcap** installed for Scapy-based ARP scanning and passive packet capture
-- **Nmap** installed and accessible through your system's `PATH` for Advanced Detection
-- Access to the intended network and sufficient permissions for packet capture and Nmap OS detection
+</details>
 
-Active discovery accepts **IPv4 networks containing at most 256 addresses** (for example, `192.168.1.0/24`).
+## Quick start
 
-Nmap and Npcap are **separate system installations**; installing `requirements.txt` does not install them.
+### Prerequisites
 
-## Installation — Windows PowerShell
+- Windows (tested on Windows 11) and Python 3.14.
+- [Npcap](https://npcap.com/) for packet capture and ARP scanning.
+- [Nmap](https://nmap.org/download.html) for operating-system and service detection. Add it to the system `PATH`.
+- Authorization to scan the target network and sufficient capture privileges.
 
-1. Clone the repository and enter its directory:
+Nmap and Npcap are separate system installations; pip does not install them.
 
-   ```powershell
-   git clone https://github.com/idokozihi/Advanced-Network-Scanner.git
-   cd Advanced-Network-Scanner
-   ```
+### Install
 
-2. Create and activate a virtual environment:
+Run these commands in PowerShell:
 
-   ```powershell
-   python -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   ```
+```powershell
+git clone https://github.com/idokozihi/Advanced-Network-Scanner.git
+cd Advanced-Network-Scanner
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+nmap --version
+```
 
-3. Install Python dependencies:
+Access to the repository is required if it is private. If packet capture or OS detection fails due to permissions, verify the Npcap installation and run from an appropriately elevated terminal when needed.
 
-   ```powershell
-   python -m pip install -r requirements.txt
-   ```
+### Run
 
-4. Install **Npcap** and **Nmap** separately. Ensure Nmap is available on `PATH` and check:
+```powershell
+python -m gui.main_window
+```
 
-   ```powershell
-   nmap --version
-   ```
+1. In **Active Discovery**, enter an authorized IPv4 CIDR range (for example, `192.168.1.0/24`) and click **Run active scan**.
+2. Select a device and click **Run advanced detection** to inspect its OS estimate and services.
+3. Open **Passive Monitor**, enter the classification network, and click **Start monitoring**.
 
-5. Run the graphical application from the project root:
-
-   ```powershell
-   python -m gui.main_window
-   ```
-
-If packet capture or OS fingerprinting fails because of permissions, check the Npcap installation and consider running the application from an appropriately elevated terminal.
-
-## Usage
-
-### Active Discovery
-
-1. Open **Active Discovery**.
-2. Enter a permitted IPv4 CIDR range, such as `192.168.1.0/24`.
-3. Click **Run active scan**.
-4. Review the discovered device inventory and its summary metrics.
-5. Search or sort the results, and select a row to inspect its IP, MAC, discovery methods, and open TCP ports.
-6. Click **Run advanced detection** for the selected device to request its OS guess and service information.
-
-**Important:** OS guesses are estimates. An Nmap match score (for example, `97% match`) is a fingerprint similarity score, **not** a verified probability that the operating system is correct. Software names and versions may be missing or approximate.
-
-### Passive Monitor
-
-1. Open **Passive Monitor**.
-2. Enter the IPv4 network used to classify observed addresses.
-3. Click **Start monitoring**.
-4. Review the observed IP addresses and the Local / Outside-subnet counts.
-
-An observed address is **not** proof that its host is reachable. “Outside subnet” only means outside the selected CIDR range; it does not automatically indicate a threat or even a public Internet address.
-
-### Command-line interface
+For active discovery from the command line:
 
 ```powershell
 python main.py
 ```
 
-Enter a network when prompted. The CLI performs active discovery and scans the default TCP port list; it does not launch the graphical interface or automatically perform Advanced Detection.
+The CLI performs active host and TCP port discovery. Advanced detection and passive monitoring are accessed through the desktop interface.
 
-## Project Structure
+## Validation
 
-```text
-Advanced-Network-Scanner/
-├── scanner/
-│   ├── arp_scanner.py        # Local ARP discovery
-│   ├── ping_scanner.py       # Windows ICMP Ping discovery
-│   ├── port_scanner.py       # TCP connection-based port checks
-│   ├── network_scanner.py    # Discovery aggregation and advanced analysis
-│   ├── sniffer.py            # IPv4 capture and address classification
-│   ├── os_detector.py        # Nmap OS fingerprinting and XML parsing
-│   └── service_detector.py   # Nmap service/version detection and XML parsing
-├── gui/
-│   ├── main_window.py       # PySide6 workspaces, tables, worker lifecycle
-│   └── theme.py             # Visual theme and application icon
-├── tests/
-│   └── test_backend.py      # Automated backend regression tests
-├── main.py                  # CLI entry point
-├── requirements.txt
-└── README.md
-```
-
-The `scanner/` package contains the network analysis logic. The `gui/` package presents the data and coordinates user interactions and background operations.
-
-## Default TCP Ports
-
-| Port | Conventional use |
-| ---: | --- |
-| 21 | FTP |
-| 22 | SSH |
-| 80 | HTTP |
-| 443 | HTTPS |
-| 445 | SMB |
-| 3389 | Remote Desktop (RDP) |
-| 8080 | Alternative HTTP |
-
-These labels describe conventional uses, **not confirmed services**. The same service may operate on a different port, and an open port is not evidence of a security vulnerability.
-
-Advanced Detection checks services **only on the ports found open from this default list**. Nmap may find other open ports when run separately with a broader scan.
-
-## Tests
-
-Run automated backend checks from the project root:
+Run the automated backend regression suite:
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
 
-The current test suite uses mocks to check important behaviors such as invalid network input, ARP fallback, Ping interpretation, and Nmap error handling. These tests complement — but do not replace — manual testing on an authorized network.
+| Validation | Result |
+| --- | --- |
+| Automated backend tests | 7/7 passed |
+| Python compilation check | Passed |
+| Nmap timeout and invalid XML handling | Passed in additional mock-based checks |
+| Open and closed TCP port handling | Passed in a local socket test |
+| GUI and manual end-to-end testing | Performed on an authorized local network |
 
-## Limitations
+The additional mock-based and local socket checks were run during final validation; they are not part of the seven-test suite.
 
-- **IPv4 only;** at most **256 addresses** per active scan.
-- ARP discovery is most useful on the local broadcast segment; Ping may be blocked by firewalls.
-- A failed ARP scan can be skipped, but missing packet-capture support may also prevent passive monitoring.
-- The initial TCP scan covers only seven predefined ports. Per-device checks can take time on larger networks.
-- Nmap OS fingerprinting and service detection are best-effort estimates. Their success depends on network responses, target configuration, permissions, and Nmap's signatures.
-- The OS match percentage is **not a statistical confidence probability**. `Unreliable`, `Unknown`, and timeout states should not be interpreted as confirmed OS identities.
-- Passive capture sees only traffic made available to the selected interface; it does **not** guarantee visibility of all other devices' traffic on switched or Wi-Fi networks.
-- Passive monitoring records unique IP endpoints, not packet contents, per-host packet totals, or live bandwidth charts.
-- The GUI shows an indeterminate busy state because the scanning components do not provide detailed progress events.
-- Worker cancellation is **cooperative**: the application can request shutdown, but it cannot immediately interrupt an active blocking scanner call.
-- Results are held in memory for the current application session; they are not a permanent inventory or a vulnerability assessment.
+## Interpretation & limitations
 
-## Project Status
+- **IPv4 only.** Active scan ranges contain at most 256 addresses. ARP operates primarily within the local broadcast network; firewalls can block Ping.
+- **Targeted TCP scanning.** The default ports are 21, 22, 80, 443, 445, 3389, and 8080. A successful connection indicates an open port, not a confirmed service or vulnerability. Advanced service detection examines only ports found open from that list.
+- **Best-effort fingerprinting.** An Nmap match score is a signature similarity measure, not a probability of correctness. Unknown, unreliable, partial, and timeout results are shown explicitly.
+- **Limited passive visibility.** Capture ends after 15 seconds or 100 packets, whichever happens first. Only visible IPv4 endpoints are collected; multicast and broadcast addresses are excluded. Outside-subnet addresses are not necessarily public addresses or threats, and observation does not prove reachability.
+- **Operational limits.** Results remain in memory. Progress is indeterminate and shutdown is cooperative, so a blocking operation may need to finish before the window closes.
 
-**Extended Network Scanner:** Active ARP/Ping discovery, targeted TCP scanning, passive IPv4 monitoring, Nmap-based OS and service detection, and an updated desktop GUI have been implemented. Backend regression tests and manual end-to-end checks have been performed during development. Final packaging and submission validation remain separate steps.
+## Documentation
 
-## Responsible Usage
+| Document | Contents |
+| --- | --- |
+| [Project documentation (PDF)](docs/Project_Documentation.pdf) | Goals, design, implementation, milestones, challenges, testing, strengths and limitations |
+| [Architecture diagram (PDF)](docs/Architecture.pdf) | File-level structure and component connections |
+| [Architecture diagram (SVG)](docs/Architecture.svg) | Scalable diagram of the system |
+| [Original work plan (PDF)](docs/Work_Plan.pdf) | Original project proposal and milestones |
 
-Use this application only on networks and devices that you own or are explicitly authorized to scan or monitor. Scanning and traffic collection can be subject to organizational policy and local law.
+### References
+
+[Python](https://docs.python.org/3/) · [Scapy](https://scapy.readthedocs.io/) · [PySide6](https://doc.qt.io/qtforpython-6/) · [Nmap](https://nmap.org/book/man.html) · [Npcap](https://npcap.com/)
+
+---
+
+**Academic project · Ben-Gurion University · 2026**
+
+Developed by Ido Kozihi. Use only on networks and devices you own or have explicit permission to assess. This tool supports network discovery and analysis; it does not exploit vulnerabilities.
